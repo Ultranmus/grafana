@@ -4822,10 +4822,6 @@
       "cancel-button": "Cancel",
       "confirmation-text": "Delete",
       "delete-button": "Delete",
-      "delete-modal-folder-empty_one": "Selected folder is empty",
-      "delete-modal-folder-empty_other": "Selected folders are empty",
-      "delete-modal-folder-not-empty_one": "Selected folder contains resources that will be deleted",
-      "delete-modal-folder-not-empty_other": "Selected folders contain resources that will be deleted",
       "delete-modal-restore-dashboards-common": "Deleted dashboards will be kept in the history for up to 12 months. Users with delete permissions can restore the dashboards they deleted, and admins can restore dashboards deleted by any user.",
       "delete-modal-restore-dashboards-prefix-folder": "This action will delete the selected folders immediately.",
       "delete-modal-restore-dashboards-suffix-folder": "Folders cannot be restored.",
@@ -4924,6 +4920,21 @@
     },
     "delete-folder": {
       "read-only-message": "To delete this folder, please remove the folder from your repository."
+    },
+    "delete-preview": {
+      "error": "Could not load the complete list of resources to delete",
+      "item-type": "({{type}})",
+      "loading": "Loading resources to delete…",
+      "resource-list": "Affected resources",
+      "retry": "Retry",
+      "type-alert-rule": "Alert rule",
+      "type-dashboard": "Dashboard",
+      "type-folder": "Folder",
+      "type-library-panel": "Library panel",
+      "type-recording-rule": "Recording rule",
+      "type-variable": "Variable",
+      "warning": "The resources listed below will be deleted.",
+      "warning-without-preview": "Deleting the selected folders will also delete their contents."
     },
     "delete-provisioned-folder-form": {
       "api-error": "Failed to delete folder",

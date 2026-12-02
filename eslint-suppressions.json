@@ -470,11 +470,6 @@
       "count": 1
     }
   },
-  "packages/grafana-ui/src/components/ConfirmModal/ConfirmContent.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "packages/grafana-ui/src/components/CustomScrollbar/CustomScrollbar.tsx": {
     "react-hooks/refs": {
       "count": 1

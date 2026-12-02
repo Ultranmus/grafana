@@ -147,10 +147,17 @@ test.describe(
       await folderRow.getByRole('checkbox').click({ force: true });
 
       await page.getByRole('button', { name: 'Delete' }).click();
-      // Wait for the delete modal to finish loading folder contents.
-      await expect(page.getByRole('alert', { name: /contains resources that will be deleted/i })).toBeVisible();
-      await page.getByPlaceholder('Type "Delete" to confirm').fill('Delete');
-      await page.getByTestId(selectors.pages.ConfirmModal.delete).click();
+      const deleteDialog = page.getByRole('dialog', { name: 'Delete' });
+      await expect(deleteDialog.getByRole('region', { name: 'Affected resources' })).toMatchAriaSnapshot(`
+        - region "Affected resources":
+          - list:
+            - listitem:
+              - text: ${folderName} (Folder)
+              - list:
+                - listitem: ${dashName} (Dashboard)
+      `);
+      await deleteDialog.getByPlaceholder('Type "Delete" to confirm').fill('Delete');
+      await deleteDialog.getByTestId(selectors.pages.ConfirmModal.delete).click();
 
       await expect(page.getByTestId(selectors.components.Alert.alertV2('success')).first()).toBeVisible();
 

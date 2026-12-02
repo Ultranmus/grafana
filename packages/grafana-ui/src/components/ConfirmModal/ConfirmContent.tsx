@@ -1,5 +1,5 @@
 import { css } from '@emotion/css';
-import { type FormEvent, type ReactNode, type RefObject, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, type RefObject, useState } from 'react';
 import { useForm } from 'react-hook-form';
 
 import { type GrafanaTheme2 } from '@grafana/data';
@@ -67,29 +67,23 @@ export const ConfirmContent = ({
   justifyButtons = 'flex-end',
   disabled,
 }: ConfirmContentProps) => {
-  const [isDisabled, setIsDisabled] = useState(disabled);
+  const [confirmationValue, setConfirmationValue] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const styles = useStyles2(getStyles);
-
-  const onConfirmationTextChange = (event: FormEvent<HTMLInputElement>) => {
-    setIsDisabled(
-      confirmPromptText === undefined ||
-        promptCollator.compare(confirmPromptText.toLowerCase(), event.currentTarget.value.toLowerCase()) !== 0
-    );
-  };
-
-  useEffect(() => {
-    setIsDisabled(disabled ? true : Boolean(confirmPromptText));
-  }, [confirmPromptText, disabled]);
+  const confirmationMatches =
+    !confirmPromptText ||
+    promptCollator.compare(confirmPromptText.toLowerCase(), confirmationValue.toLowerCase()) === 0;
+  const isDisabled = disabled || isSubmitting || !confirmationMatches;
 
   const onConfirmClick = async () => {
     if (disabled === undefined) {
-      setIsDisabled(true);
+      setIsSubmitting(true);
     }
     try {
       await onConfirm();
     } finally {
       if (disabled === undefined) {
-        setIsDisabled(false);
+        setIsSubmitting(false);
       }
     }
   };
@@ -117,7 +111,8 @@ export const ConfirmContent = ({
                 <Input
                   ref={confirmPromptRef}
                   placeholder={placeholder}
-                  onChange={onConfirmationTextChange}
+                  value={confirmationValue}
+                  onChange={(event) => setConfirmationValue(event.currentTarget.value)}
                   data-testid={selectors.pages.ConfirmModal.input}
                 />
               </Field>
