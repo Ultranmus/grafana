@@ -4,6 +4,17 @@ Watches `Folder` objects and, for each terminating folder carrying the `folder.g
 
 Folders get the finalizer when they are created, or when their delete starts, with the `folder.asyncCascadeDeleteThroughController` feature toggle on. A delete that starts with the toggle off removes it instead.
 
+## Running in the Grafana server
+
+Besides the standalone binary, Grafana can host the controller itself as a background service (`pkg/registry/apis/folders/foldercontroller`), through `pkg/operators/inprocess`. It starts only when `folder.asyncCascadeDeleteThroughController` is on at startup, so changing the toggle needs a restart, and `disable_controllers` turns it off. A folder deleted while it is off stays terminating until a controller runs.
+
+It differs from the standalone operator in a few ways:
+
+- It reaches the folders and dashboards APIs through the server's loopback config, so `folders_server_url`, `dashboards_server_url` and the `[operator]` token settings do not apply.
+- It uses the server's unified storage client, searching as each namespace's service identity.
+- Without a watch it re-lists folder keys every 10 seconds, so a delete can take that long to be seen. NATS deltas are used instead when `[nats]` is enabled. Subfolders it has just deleted are queued directly, so a nested delete does not wait for a re-list per level.
+- Legacy-database kinds such as alert rules come from the same registered factory, so they are covered only where it is registered and `[legacy_databases]` is configured.
+
 ## Permissions
 
 Two identities are involved, and each needs its own permissions.
