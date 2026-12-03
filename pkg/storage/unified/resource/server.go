@@ -731,6 +731,9 @@ func NewUninitializedResourceServer(opts ResourceServerOptions) (*server, error)
 	if opts.StorageMetrics == nil {
 		opts.StorageMetrics = ProvideStorageMetrics(nil)
 	}
+	if opts.VectorMetrics == nil {
+		opts.VectorMetrics = ProvideVectorMetrics(nil)
+	}
 
 	// Initialize the blob storage
 	blobstore, err := initializeBlobStorage(opts)
@@ -757,6 +760,7 @@ func NewUninitializedResourceServer(opts ResourceServerOptions) (*server, error)
 		ctx:                            ctx,
 		cancel:                         cancel,
 		storageMetrics:                 opts.StorageMetrics,
+		vectorMetrics:                  opts.VectorMetrics,
 		maxPageSizeBytes:               opts.MaxPageSizeBytes,
 		authorizeBeforeFetchEnabled:    opts.AuthorizeBeforeFetchEnabled,
 		reg:                            opts.Reg,
@@ -767,6 +771,7 @@ func NewUninitializedResourceServer(opts ResourceServerOptions) (*server, error)
 		searchClient:                   opts.SearchClient,
 		quotasConfig:                   opts.QuotasConfig,
 		manifestSearchFields:           opts.Search.SearchFields,
+		hybridSearchConfig:             opts.Search.HybridSearchConfig,
 		artificialSuccessfulWriteDelay: opts.Search.IndexMinUpdateInterval,
 		bookmarkFrequency:              opts.BookmarkFrequency,
 		seededWatchesEnabled:           opts.SeededWatchesEnabled,
@@ -849,12 +854,14 @@ type server struct {
 	mostRecentRV     atomic.Int64 // The most recent resource version seen by the server
 	previousReads    *previousReads
 	storageMetrics   *StorageMetrics
+	vectorMetrics    *VectorMetrics
 	overridesService *OverridesService
 	quotasConfig     QuotasConfig
 	// Kind declarations from the manifests, refreshed by the manifest watcher. List
 	// reads the selectable fields from it before asking an index about a selector.
 	// May be nil.
 	manifestSearchFields *SearchFieldsRegistry
+	hybridSearchConfig   *HybridSearchConfigRegistry
 
 	// Background watch task -- this has permissions for everything
 	ctx          context.Context
@@ -2674,6 +2681,11 @@ func (s *server) HybridSearch(ctx context.Context, req *resourcepb.HybridSearchR
 	// Unimplemented (not a bare error) so API-layer callers can map a
 	// search-disabled server to 501.
 	if s.search == nil {
+		start := time.Now()
+		keys, _ := hybridSearchKeys(req)
+		if isClusterHybridSearch(keys, s.hybridSearchConfig) {
+			s.vectorMetrics.observeHybridSearchDuration(ctx, start, GlobalSearchGroup, clusterHybridSearchMetricResource, codes.Unimplemented)
+		}
 		return nil, status.Error(codes.Unimplemented, "search index not configured")
 	}
 	return s.search.HybridSearch(ctx, req)

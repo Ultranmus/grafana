@@ -31,6 +31,8 @@ import (
 	"github.com/grafana/grafana/pkg/storage/unified/search/vector"
 )
 
+const clusterHybridSearchMetricResource = "cluster_search"
+
 // HybridSearch implements ResourceIndexServer. Runs the lexical and
 // semantic legs concurrently, each filtered and authz-checked, then
 // fuses each resource's rankings with RRF and interleaves resource types.
@@ -60,16 +62,13 @@ func (s *searchServer) HybridSearch(ctx context.Context, req *resourcepb.HybridS
 		}
 	}
 	keys, err := hybridSearchKeys(req)
-	clusterScoped := len(keys) == 1 && keys[0].Namespace == ""
+	clusterScoped := isClusterHybridSearch(keys, s.hybridSearchConfig)
 	defer func() {
 		metricGroup, metricResource := group, resource
 		if clusterScoped {
-			metricGroup, metricResource = GlobalSearchGroup, "cluster_search"
+			metricGroup, metricResource = GlobalSearchGroup, clusterHybridSearchMetricResource
 		}
-		metricutil.ObserveWithExemplar(ctx,
-			s.vectorMetrics.HybridSearchDuration.WithLabelValues(metricGroup, metricResource, status.Code(retErr).String(), hybridSearchSource(ctx)),
-			time.Since(start).Seconds(),
-		)
+		s.vectorMetrics.observeHybridSearchDuration(ctx, start, metricGroup, metricResource, status.Code(retErr))
 	}()
 
 	if s.search == nil {
@@ -158,6 +157,19 @@ func (s *searchServer) HybridSearch(ctx context.Context, req *resourcepb.HybridS
 		}
 	}
 	return &resourcepb.HybridSearchResponse{Results: results, Kinds: kinds}, nil
+}
+
+// Use the declared scope before checking search enrollment so a rejected
+// cluster target still contributes to the cluster error rate.
+func isClusterHybridSearch(keys []*resourcepb.ResourceKey, config *HybridSearchConfigRegistry) bool {
+	return len(keys) == 1 && keys[0].Namespace == "" && config.lookup(keys[0].Group, keys[0].Resource).cluster
+}
+
+func (m *VectorMetrics) observeHybridSearchDuration(ctx context.Context, start time.Time, group, resource string, code codes.Code) {
+	metricutil.ObserveWithExemplar(ctx,
+		m.HybridSearchDuration.WithLabelValues(group, resource, code.String(), hybridSearchSource(ctx)),
+		time.Since(start).Seconds(),
+	)
 }
 
 const (

@@ -343,26 +343,47 @@ func TestHybridSearch_ClusterMetricLabels(t *testing.T) {
 func TestHybridSearch_ClusterMetricLabelsOnEarlyErrors(t *testing.T) {
 	const group = "catalog.example.com"
 	targets := []*resourcepb.HybridSearchRequest_Resource{{Group: group, Resource: "widgets"}}
+	config := NewHybridSearchConfigRegistry([]*app.ManifestData{{
+		Group: group, Versions: []app.ManifestVersion{{Name: "v1", Served: true, Kinds: []app.ManifestVersionKind{
+			{Kind: "Widget", Resource: "widgets", Scope: "Cluster"},
+			{Kind: "Gadget", Resource: "gadgets", Scope: "Namespaced"},
+		}}},
+	}})
 	for _, tc := range []struct {
 		name        string
 		req         *resourcepb.HybridSearchRequest
 		noIndex     bool
 		wantCode    codes.Code
 		wantMessage string
+		namespaced  bool
 	}{
 		{name: "unenrolled target", req: &resourcepb.HybridSearchRequest{Resources: targets, Query: "cpu"}, wantCode: codes.InvalidArgument, wantMessage: "missing namespace"},
 		{name: "empty query", req: &resourcepb.HybridSearchRequest{Resources: targets}, wantCode: codes.InvalidArgument, wantMessage: "query must not be empty"},
 		{name: "legacy key", req: &resourcepb.HybridSearchRequest{Key: &resourcepb.ResourceKey{Group: group, Resource: "widgets"}}, wantCode: codes.InvalidArgument, wantMessage: "query must not be empty"},
 		{name: "index unavailable", req: &resourcepb.HybridSearchRequest{Resources: targets}, noIndex: true, wantCode: codes.Unimplemented, wantMessage: "search index not configured"},
+		{name: "namespaced target missing namespace", req: &resourcepb.HybridSearchRequest{Resources: []*resourcepb.HybridSearchRequest_Resource{{Group: group, Resource: "gadgets"}}, Query: "cpu"}, namespaced: true, wantCode: codes.InvalidArgument, wantMessage: "missing namespace"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, _ := newHybridResourcesTestServer(nil)
-			if tc.noIndex {
-				s.search = nil
-			}
 			registry := prometheus.NewRegistry()
-			registry.MustRegister(s.vectorMetrics.HybridSearchDuration)
-			_, err := s.HybridSearch(t.Context(), tc.req)
+			vectorMetrics := ProvideVectorMetrics(nil)
+			registry.MustRegister(vectorMetrics.HybridSearchDuration)
+			var hybridSearch func(context.Context, *resourcepb.HybridSearchRequest) (*resourcepb.HybridSearchResponse, error)
+			if tc.noIndex {
+				s, err := NewResourceServer(ResourceServerOptions{
+					Backend:       &mockStorageBackend{},
+					Search:        SearchOptions{HybridSearchConfig: config},
+					VectorMetrics: vectorMetrics,
+				})
+				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, s.Stop(context.WithoutCancel(t.Context()))) })
+				hybridSearch = s.HybridSearch
+			} else {
+				s, _ := newHybridResourcesTestServer(nil)
+				s.hybridSearchConfig = config
+				s.vectorMetrics = vectorMetrics
+				hybridSearch = s.HybridSearch
+			}
+			_, err := hybridSearch(t.Context(), tc.req)
 			require.Equal(t, tc.wantCode, status.Code(err))
 			require.Equal(t, tc.wantMessage, status.Convert(err).Message())
 			metrics, err := registry.Gather()
@@ -373,8 +394,12 @@ func TestHybridSearch_ClusterMetricLabelsOnEarlyErrors(t *testing.T) {
 			for _, label := range metrics[0].Metric[0].Label {
 				labels[label.GetName()] = label.GetValue()
 			}
-			assert.Equal(t, "search.grafana.app", labels["group"])
-			assert.Equal(t, "cluster_search", labels["resource"])
+			wantGroup, wantResource := "search.grafana.app", "cluster_search"
+			if tc.namespaced {
+				wantGroup, wantResource = "unknown", "unknown"
+			}
+			assert.Equal(t, wantGroup, labels["group"])
+			assert.Equal(t, wantResource, labels["resource"])
 			assert.Equal(t, tc.wantCode.String(), labels["status_code"])
 		})
 	}
