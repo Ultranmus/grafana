@@ -170,8 +170,6 @@ export interface Props {
   containerElement?: HTMLDivElement;
   dedupStrategy: LogsDedupStrategy;
   displayedFields: string[];
-  /** Tracks the contributions from `includeAdditionalLogs` since the last Loki query refresh or `loadMore` */
-  includedAdditionalLogsCount?: number;
   filterLevels?: LogLevel[];
   fontSize: LogListFontSize;
   getRowContextQuery?: GetRowContextQueryFn;
@@ -221,7 +219,6 @@ export const LogListContextProvider = ({
   logOptionsStorageKey,
   dedupStrategy,
   displayedFields,
-  includedAdditionalLogsCount,
   filterLevels,
   fontSize,
   isCustomGrammar,
@@ -638,7 +635,6 @@ export const LogListContextProvider = ({
         dedupStrategy: logListState.dedupStrategy,
         displayedFields,
         downloadLogs,
-        includedAdditionalLogsCount,
         filterLevels: logListState.filterLevels,
         fontSize: logListState.fontSize,
         forceEscape: logListState.forceEscape,
