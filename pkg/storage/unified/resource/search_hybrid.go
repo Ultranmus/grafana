@@ -59,9 +59,14 @@ func (s *searchServer) HybridSearch(ctx context.Context, req *resourcepb.HybridS
 			resource = r
 		}
 	}
+	var clusterScoped bool
 	defer func() {
+		metricGroup, metricResource := group, resource
+		if clusterScoped {
+			metricGroup, metricResource = GlobalSearchGroup, "cluster_search"
+		}
 		metricutil.ObserveWithExemplar(ctx,
-			s.vectorMetrics.HybridSearchDuration.WithLabelValues(group, resource, status.Code(retErr).String(), hybridSearchSource(ctx)),
+			s.vectorMetrics.HybridSearchDuration.WithLabelValues(metricGroup, metricResource, status.Code(retErr).String(), hybridSearchSource(ctx)),
 			time.Since(start).Seconds(),
 		)
 	}()
@@ -77,13 +82,11 @@ func (s *searchServer) HybridSearch(ctx context.Context, req *resourcepb.HybridS
 	if err := s.validateVectorSearchNamespace(keys[0]); err != nil {
 		return nil, err
 	}
-	switch {
-	case namespace == "":
-		group, resource = GlobalSearchGroup, "cluster_search"
-	case req.RequireHybridEnabled || len(keys) > 1:
-		// Global callers can supply arbitrary resource names, including rejected targets.
+	clusterScoped = namespace == ""
+	// Global callers can supply arbitrary resource names, including rejected targets.
+	if req.RequireHybridEnabled || len(keys) > 1 {
 		group, resource = GlobalSearchGroup, GlobalSearchResource
-	default:
+	} else {
 		group, resource = keys[0].Group, keys[0].Resource
 	}
 	limit := min(int(req.Limit), maxVectorSearchLimit)

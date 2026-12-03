@@ -11,6 +11,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/utils/ptr"
@@ -301,13 +304,27 @@ func TestHybridSearch_ClusterMetricLabels(t *testing.T) {
 	}})
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(s.vectorMetrics.HybridSearchDuration)
-	for _, name := range []string{"widgets", "gadgets"} {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	originalTracer := tracer
+	tracer = provider.Tracer("hybrid-search-test")
+	t.Cleanup(func() {
+		tracer = originalTracer
+		require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context())))
+	})
+	for i, name := range []string{"widgets", "gadgets"} {
 		_, err := s.HybridSearch(t.Context(), &resourcepb.HybridSearchRequest{
-			Query: "cpu", RequireHybridEnabled: true,
+			Query: "cpu", RequireHybridEnabled: i == 0,
 			Resources: []*resourcepb.HybridSearchRequest_Resource{{Group: group, Resource: name}},
 		})
 		require.Equal(t, codes.Unauthenticated, status.Code(err))
 	}
+	spans := recorder.Ended()
+	require.Len(t, spans, 2)
+	assert.Contains(t, spans[0].Attributes(), attribute.String("group", GlobalSearchGroup))
+	assert.Contains(t, spans[0].Attributes(), attribute.String("resource", GlobalSearchResource))
+	assert.Contains(t, spans[1].Attributes(), attribute.String("group", group))
+	assert.Contains(t, spans[1].Attributes(), attribute.String("resource", "gadgets"))
 	metrics, err := registry.Gather()
 	require.NoError(t, err)
 	require.Len(t, metrics, 1)
