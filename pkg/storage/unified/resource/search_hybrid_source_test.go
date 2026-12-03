@@ -61,7 +61,7 @@ func TestHybridSearchDurationAttributesSource(t *testing.T) {
 				}
 				ctx = metadata.NewIncomingContext(ctx, metadata.MD{"x-grafana-caller-id": values})
 			}
-			_, err := s.HybridSearch(ctx, &resourcepb.HybridSearchRequest{Key: &resourcepb.ResourceKey{Group: "g", Resource: "r"}})
+			_, err := s.HybridSearch(ctx, &resourcepb.HybridSearchRequest{Key: &resourcepb.ResourceKey{Namespace: "ns", Group: "g", Resource: "r"}})
 			require.Equal(t, codes.Unimplemented, status.Code(err))
 			families, err := reg.Gather()
 			require.NoError(t, err)

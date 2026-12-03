@@ -59,7 +59,8 @@ func (s *searchServer) HybridSearch(ctx context.Context, req *resourcepb.HybridS
 			resource = r
 		}
 	}
-	var clusterScoped bool
+	keys, err := hybridSearchKeys(req)
+	clusterScoped := len(keys) == 1 && keys[0].Namespace == ""
 	defer func() {
 		metricGroup, metricResource := group, resource
 		if clusterScoped {
@@ -74,15 +75,16 @@ func (s *searchServer) HybridSearch(ctx context.Context, req *resourcepb.HybridS
 	if s.search == nil {
 		return nil, status.Error(codes.Unimplemented, "search index not configured")
 	}
-	keys, err := parseHybridSearchRequest(req)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateHybridSearchQuery(req, len(keys)); err != nil {
 		return nil, err
 	}
 	namespace := keys[0].Namespace
 	if err := s.validateVectorSearchNamespace(keys[0]); err != nil {
 		return nil, err
 	}
-	clusterScoped = namespace == ""
 	// Global callers can supply arbitrary resource names, including rejected targets.
 	if req.RequireHybridEnabled || len(keys) > 1 {
 		group, resource = GlobalSearchGroup, GlobalSearchResource
@@ -1064,34 +1066,30 @@ var languageToDSTypes = map[string][]string{
 
 // Hybrid search uses gRPC status errors instead of response-embedded errors
 // so failed requests remain visible to client metrics.
-func parseHybridSearchRequest(req *resourcepb.HybridSearchRequest) ([]*resourcepb.ResourceKey, error) {
+func validateHybridSearchQuery(req *resourcepb.HybridSearchRequest, targetCount int) error {
 	reqErr := func(msg string) error {
 		return status.Error(codes.InvalidArgument, msg)
 	}
-	keys, err := hybridSearchKeys(req)
-	if err != nil {
-		return nil, err
-	}
 	if strings.TrimSpace(req.Query) == "" {
-		return nil, reqErr("query must not be empty")
+		return reqErr("query must not be empty")
 	}
 	if len(req.Query) > 1000 {
-		return nil, reqErr("query exceeds maximum length of 1000 bytes")
+		return reqErr("query exceeds maximum length of 1000 bytes")
 	}
 	if len(req.SemanticQuery) > 1000 {
-		return nil, reqErr("semantic_query exceeds maximum length of 1000 bytes")
+		return reqErr("semantic_query exceeds maximum length of 1000 bytes")
 	}
 	if req.SemanticQuery != "" && strings.TrimSpace(req.SemanticQuery) == "" {
-		return nil, reqErr("semantic_query must not be whitespace")
+		return reqErr("semantic_query must not be whitespace")
 	}
 	if req.MinRelevance != "" {
 		if _, err := rerank.ParseRelevance(req.MinRelevance); err != nil {
-			return nil, reqErr(fmt.Sprintf("unsupported min_relevance %q (expected lowest, low, medium, high, or highest)", req.MinRelevance))
+			return reqErr(fmt.Sprintf("unsupported min_relevance %q (expected lowest, low, medium, high, or highest)", req.MinRelevance))
 		}
 		// A threshold without reranking is meaningless — reject rather than
 		// silently ignore one of the two.
 		if req.SkipRerank {
-			return nil, reqErr("min_relevance cannot be combined with skip_rerank")
+			return reqErr("min_relevance cannot be combined with skip_rerank")
 		}
 	}
 	// Duplicate keys would diverge between legs: the lexical leg ANDs
@@ -1100,36 +1098,36 @@ func parseHybridSearchRequest(req *resourcepb.HybridSearchRequest) ([]*resourcep
 	totalValues := 0
 	for _, f := range req.Filters {
 		if f == nil || f.Key == "" {
-			return nil, reqErr("filter key must not be empty")
+			return reqErr("filter key must not be empty")
 		}
 		// Both legs evaluate every filter with IN semantics; accepting
 		// other operators would silently misinterpret them.
 		switch selection.Operator(f.Operator) {
 		case selection.In, selection.Equals, selection.DoubleEquals, selection.Operator(""):
 		default:
-			return nil, reqErr(fmt.Sprintf("unsupported filter operator %q (only in/= are supported)", f.Operator))
+			return reqErr(fmt.Sprintf("unsupported filter operator %q (only in/= are supported)", f.Operator))
 		}
 		if _, dup := seen[f.Key]; dup {
-			return nil, reqErr(fmt.Sprintf("duplicate filter key %q", f.Key))
+			return reqErr(fmt.Sprintf("duplicate filter key %q", f.Key))
 		}
 		seen[f.Key] = struct{}{}
 		if len(f.Values) == 0 {
-			return nil, reqErr(fmt.Sprintf("filter %q has no values", f.Key))
+			return reqErr(fmt.Sprintf("filter %q has no values", f.Key))
 		}
 		totalValues += len(f.Values)
 	}
 	// Values become SQL parameters; mirror the write path's cap.
 	if totalValues > maxFilterValues {
-		return nil, reqErr(fmt.Sprintf("too many filter values: %d > %d", totalValues, maxFilterValues))
+		return reqErr(fmt.Sprintf("too many filter values: %d > %d", totalValues, maxFilterValues))
 	}
-	if len(keys) > 1 {
+	if targetCount > 1 {
 		for _, filter := range req.Filters {
 			if filter.Key != "uid" && filter.Key != "folder" {
-				return nil, reqErr("cross-resource filters support only uid and folder")
+				return reqErr("cross-resource filters support only uid and folder")
 			}
 		}
 	}
-	return keys, nil
+	return nil
 }
 
 // validateHybridSearchFilters applies the per-kind filter contract after

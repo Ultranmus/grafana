@@ -340,6 +340,46 @@ func TestHybridSearch_ClusterMetricLabels(t *testing.T) {
 	assert.Equal(t, uint64(2), metric.GetHistogram().GetSampleCount())
 }
 
+func TestHybridSearch_ClusterMetricLabelsOnEarlyErrors(t *testing.T) {
+	const group = "catalog.example.com"
+	targets := []*resourcepb.HybridSearchRequest_Resource{{Group: group, Resource: "widgets"}}
+	for _, tc := range []struct {
+		name        string
+		req         *resourcepb.HybridSearchRequest
+		noIndex     bool
+		wantCode    codes.Code
+		wantMessage string
+	}{
+		{name: "unenrolled target", req: &resourcepb.HybridSearchRequest{Resources: targets, Query: "cpu"}, wantCode: codes.InvalidArgument, wantMessage: "missing namespace"},
+		{name: "empty query", req: &resourcepb.HybridSearchRequest{Resources: targets}, wantCode: codes.InvalidArgument, wantMessage: "query must not be empty"},
+		{name: "legacy key", req: &resourcepb.HybridSearchRequest{Key: &resourcepb.ResourceKey{Group: group, Resource: "widgets"}}, wantCode: codes.InvalidArgument, wantMessage: "query must not be empty"},
+		{name: "index unavailable", req: &resourcepb.HybridSearchRequest{Resources: targets}, noIndex: true, wantCode: codes.Unimplemented, wantMessage: "search index not configured"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := newHybridResourcesTestServer(nil)
+			if tc.noIndex {
+				s.search = nil
+			}
+			registry := prometheus.NewRegistry()
+			registry.MustRegister(s.vectorMetrics.HybridSearchDuration)
+			_, err := s.HybridSearch(t.Context(), tc.req)
+			require.Equal(t, tc.wantCode, status.Code(err))
+			require.Equal(t, tc.wantMessage, status.Convert(err).Message())
+			metrics, err := registry.Gather()
+			require.NoError(t, err)
+			require.Len(t, metrics, 1)
+			require.Len(t, metrics[0].Metric, 1)
+			labels := make(map[string]string)
+			for _, label := range metrics[0].Metric[0].Label {
+				labels[label.GetName()] = label.GetValue()
+			}
+			assert.Equal(t, "search.grafana.app", labels["group"])
+			assert.Equal(t, "cluster_search", labels["resource"])
+			assert.Equal(t, tc.wantCode.String(), labels["status_code"])
+		})
+	}
+}
+
 func TestHybridSearch_RequiresManifestOptIn(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
