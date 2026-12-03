@@ -289,6 +289,40 @@ func TestHybridSearch_GlobalMetricLabels(t *testing.T) {
 	assert.Equal(t, uint64(2), metric.GetHistogram().GetSampleCount())
 }
 
+func TestHybridSearch_ClusterMetricLabels(t *testing.T) {
+	const group = "catalog.example.com"
+	s, _ := newHybridResourcesTestServer(nil)
+	s.collectionAllowlist = vector.NewCollectionAllowlist([]string{group + "/widgets", group + "/gadgets"}, nil)
+	s.hybridSearchConfig = NewHybridSearchConfigRegistry([]*app.ManifestData{{
+		Group: group, Versions: []app.ManifestVersion{{Name: "v1", Served: true, Kinds: []app.ManifestVersionKind{
+			{Kind: "Widget", Resource: "widgets", Scope: "Cluster", Search: &app.ManifestVersionKindSearch{Hybrid: ptr.To(true)}},
+			{Kind: "Gadget", Resource: "gadgets", Scope: "Cluster", Search: &app.ManifestVersionKindSearch{Hybrid: ptr.To(true)}},
+		}}},
+	}})
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(s.vectorMetrics.HybridSearchDuration)
+	for _, name := range []string{"widgets", "gadgets"} {
+		_, err := s.HybridSearch(t.Context(), &resourcepb.HybridSearchRequest{
+			Query: "cpu", RequireHybridEnabled: true,
+			Resources: []*resourcepb.HybridSearchRequest_Resource{{Group: group, Resource: name}},
+		})
+		require.Equal(t, codes.Unauthenticated, status.Code(err))
+	}
+	metrics, err := registry.Gather()
+	require.NoError(t, err)
+	require.Len(t, metrics, 1)
+	require.Len(t, metrics[0].Metric, 1, "cluster resource kinds must share a metric series")
+	metric := metrics[0].Metric[0]
+	labels := make(map[string]string, len(metric.Label))
+	for _, label := range metric.Label {
+		labels[label.GetName()] = label.GetValue()
+	}
+	assert.Equal(t, map[string]string{
+		"group": "search.grafana.app", "resource": "cluster_search", "status_code": codes.Unauthenticated.String(), "source": "unknown",
+	}, labels)
+	assert.Equal(t, uint64(2), metric.GetHistogram().GetSampleCount())
+}
+
 func TestHybridSearch_RequiresManifestOptIn(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

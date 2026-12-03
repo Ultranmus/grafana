@@ -77,10 +77,13 @@ func (s *searchServer) HybridSearch(ctx context.Context, req *resourcepb.HybridS
 	if err := s.validateVectorSearchNamespace(keys[0]); err != nil {
 		return nil, err
 	}
-	// Global callers can supply arbitrary resource names, including rejected targets.
-	if req.RequireHybridEnabled || len(keys) > 1 {
+	switch {
+	case namespace == "":
+		group, resource = GlobalSearchGroup, "cluster_search"
+	case req.RequireHybridEnabled || len(keys) > 1:
+		// Global callers can supply arbitrary resource names, including rejected targets.
 		group, resource = GlobalSearchGroup, GlobalSearchResource
-	} else {
+	default:
 		group, resource = keys[0].Group, keys[0].Resource
 	}
 	limit := min(int(req.Limit), maxVectorSearchLimit)
